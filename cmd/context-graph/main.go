@@ -8,11 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/personal/context-graph/internal/analyzer"
 	"github.com/personal/context-graph/internal/config"
 	"github.com/personal/context-graph/internal/graph"
 	"github.com/personal/context-graph/internal/output"
 	"github.com/personal/context-graph/internal/parser"
+	"github.com/personal/context-graph/internal/watcher"
 	"github.com/personal/context-graph/pkg/schema"
 	"github.com/urfave/cli/v2"
 )
@@ -28,6 +31,7 @@ func main() {
 			deadCmd(),
 			pathCmd(),
 			serveCmd(),
+			watchCmd(),
 		},
 	}
 
@@ -57,19 +61,7 @@ func analyzeCmd() *cli.Command {
 			cfg := config.Load(root)
 			cfg.IncludeTests = c.Bool("include-tests")
 
-			g, err := buildGraph(root, cfg)
-			if err != nil {
-				return err
-			}
-
-			outDir := c.String("output")
-			if err := os.MkdirAll(outDir, 0o755); err != nil {
-				return err
-			}
-
-			sg := g.ToSchema(root)
-			format := c.String("format")
-			return writeOutput(sg, outDir, format)
+			return fullAnalyze(root, cfg, c.String("output"), c.String("format"))
 		},
 	}
 }
@@ -247,7 +239,63 @@ func buildGraph(root string, cfg config.Config) (*graph.Graph, error) {
 		IncludeTests: cfg.IncludeTests,
 		MaxDepth:     cfg.MaxDepth,
 	})
-	return p.Parse()
+	g, err := p.Parse()
+	if err != nil {
+		return nil, err
+	}
+
+	// Enrich with call graph edges
+	cb := analyzer.NewCallGraphBuilder(g)
+	cb.Build(p.Contents)
+
+	return g, nil
+}
+
+func fullAnalyze(root string, cfg config.Config, outDir, format string) error {
+	g, err := buildGraph(root, cfg)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return err
+	}
+	sg := g.ToSchema(root)
+	return writeOutput(sg, outDir, format)
+}
+
+func watchCmd() *cli.Command {
+	return &cli.Command{
+		Name:  "watch",
+		Usage: "Watch for file changes and auto-regenerate graph",
+		Flags: []cli.Flag{
+			&cli.StringFlag{Name: "output", Aliases: []string{"o"}, Value: ".context-graph"},
+			&cli.StringFlag{Name: "format", Aliases: []string{"f"}, Value: "json"},
+			&cli.DurationFlag{Name: "debounce", Aliases: []string{"d"}, Value: 2 * time.Second, Usage: "Debounce interval"},
+			&cli.BoolFlag{Name: "include-tests"},
+		},
+		ArgsUsage: "[directory]",
+		Action: func(c *cli.Context) error {
+			root := "."
+			if c.NArg() > 0 {
+				root = c.Args().First()
+			}
+			root, _ = filepath.Abs(root)
+
+			cfg := config.Load(root)
+			cfg.IncludeTests = c.Bool("include-tests")
+			outDir := c.String("output")
+			format := c.String("format")
+
+			// Initial build
+			if err := fullAnalyze(root, cfg, outDir, format); err != nil {
+				return err
+			}
+
+			return watcher.Watch(root, cfg.Exclude, c.Duration("debounce"), func() error {
+				return fullAnalyze(root, cfg, outDir, format)
+			})
+		},
+	}
 }
 
 func writeOutput(sg *schema.Graph, outDir, format string) error {

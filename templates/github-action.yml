@@ -1,0 +1,48 @@
+# Add this to .github/workflows/context-graph.yml in your project
+# Auto-updates NAV.md on every PR that changes code files
+name: Update Code Graph
+
+on:
+  pull_request:
+    paths:
+      - "**.ts"
+      - "**.tsx"
+      - "**.js"
+      - "**.jsx"
+      - "**.go"
+      - "**.py"
+      - "**.rs"
+      - "**.java"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update-graph:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Install context-graph
+        run: go install github.com/personal/context-graph/cmd/context-graph@latest
+
+      - name: Generate graph
+        run: |
+          context-graph analyze . --format claude-md
+          context-graph index > .context-graph/NAV.md
+
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add .context-graph/NAV.md
+          git diff --cached --quiet || git commit -m "chore: update code navigation graph"
+          git push

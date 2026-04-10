@@ -32,8 +32,9 @@ type Config struct {
 
 // Parser analyzes source files and builds a code graph.
 type Parser struct {
-	cfg   Config
-	graph *graph.Graph
+	cfg      Config
+	graph    *graph.Graph
+	Contents map[string]string // relPath → file content (for call graph)
 }
 
 // New creates a parser with the given config.
@@ -42,8 +43,9 @@ func New(cfg Config) *Parser {
 		cfg.MaxDepth = 50
 	}
 	return &Parser{
-		cfg:   cfg,
-		graph: graph.New(),
+		cfg:      cfg,
+		graph:    graph.New(),
+		Contents: map[string]string{},
 	}
 }
 
@@ -120,6 +122,9 @@ func (p *Parser) parseFile(absPath, relPath, lang string) error {
 	if err != nil {
 		return nil // skip unreadable
 	}
+
+	// Store content for call graph analysis
+	p.Contents[relPath] = string(content)
 
 	// Add file node
 	fileID := "file:" + relPath
