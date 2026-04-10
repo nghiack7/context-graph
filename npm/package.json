@@ -1,0 +1,28 @@
+{
+  "name": "context-graph",
+  "version": "0.1.0",
+  "description": "Build a navigable code knowledge graph for AI coding assistants",
+  "bin": {
+    "context-graph": "./bin/context-graph"
+  },
+  "scripts": {
+    "postinstall": "node install.js"
+  },
+  "keywords": [
+    "code-graph",
+    "knowledge-graph",
+    "ai",
+    "claude",
+    "copilot",
+    "ast",
+    "dead-code",
+    "dependency-graph"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/personal/context-graph"
+  },
+  "license": "MIT",
+  "os": ["darwin", "linux", "win32"],
+  "cpu": ["x64", "arm64"]
+}

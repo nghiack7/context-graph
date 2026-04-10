@@ -1,0 +1,6 @@
+bin/
+.context-graph/
+npm/bin/
+npm/node_modules/
+*.exe
+dist/
