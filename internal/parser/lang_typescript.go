@@ -24,20 +24,18 @@ func (p *Parser) parseTypeScript(fileID, relPath, content string) {
 
 	// Extract imports
 	for _, m := range tsImportRe.FindAllStringSubmatch(content, -1) {
-		importPath := m[1]
-		resolved := resolveRelativeImport(relPath, importPath)
-		targetID := "file:" + resolved
+		targetID := p.resolveImport(relPath, m[1])
 		p.graph.AddEdge(&schema.Edge{From: fileID, To: targetID, Kind: schema.EdgeImports})
 	}
 
 	// Re-exports
 	for _, m := range tsReExport.FindAllStringSubmatch(content, -1) {
-		resolved := resolveRelativeImport(relPath, m[1])
-		p.graph.AddEdge(&schema.Edge{From: fileID, To: "file:" + resolved, Kind: schema.EdgeImports})
+		targetID := p.resolveImport(relPath, m[1])
+		p.graph.AddEdge(&schema.Edge{From: fileID, To: targetID, Kind: schema.EdgeImports})
 	}
 	for _, m := range tsExportAll.FindAllStringSubmatch(content, -1) {
-		resolved := resolveRelativeImport(relPath, m[1])
-		p.graph.AddEdge(&schema.Edge{From: fileID, To: "file:" + resolved, Kind: schema.EdgeImports})
+		targetID := p.resolveImport(relPath, m[1])
+		p.graph.AddEdge(&schema.Edge{From: fileID, To: targetID, Kind: schema.EdgeImports})
 	}
 
 	// Extract exported functions
@@ -97,10 +95,12 @@ func (p *Parser) parseTypeScript(fileID, relPath, content string) {
 	}
 }
 
-func resolveRelativeImport(fromFile, importPath string) string {
+// resolveImport resolves a TS/JS import path to a graph node ID.
+// Non-relative imports (packages) get pkg: prefix.
+// Relative imports try common extensions against known file nodes.
+func (p *Parser) resolveImport(fromFile, importPath string) string {
 	if !strings.HasPrefix(importPath, ".") {
-		// Package import — use as-is with pkg: prefix concept
-		return importPath
+		return "pkg:" + importPath
 	}
 
 	dir := strings.TrimSuffix(fromFile, "/"+fileBaseName(fromFile))
@@ -120,9 +120,19 @@ func resolveRelativeImport(fromFile, importPath string) string {
 		}
 	}
 
-	resolved := strings.Join(dirParts, "/")
-	// Try common extensions
-	return resolved
+	base := strings.Join(dirParts, "/")
+
+	// Try extensions in order of likelihood
+	exts := []string{".ts", ".tsx", ".js", ".jsx", "/index.ts", "/index.tsx", "/index.js", "/index.jsx"}
+	for _, ext := range exts {
+		candidate := "file:" + base + ext
+		if p.graph.Node(candidate) != nil {
+			return candidate
+		}
+	}
+
+	// Fallback: return without extension (may be a directory barrel)
+	return "file:" + base
 }
 
 func langFromPath(path string) string {

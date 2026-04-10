@@ -3,6 +3,7 @@ package analyzer
 
 import (
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/personal/context-graph/internal/graph"
@@ -12,36 +13,15 @@ import (
 // CallGraphBuilder extracts function-to-function call edges by scanning function bodies.
 type CallGraphBuilder struct {
 	graph     *graph.Graph
-	funcNames map[string]string // name → nodeID (for all function nodes)
+	funcNames map[string]string // name → nodeID (for same-file functions only)
 }
 
 // NewCallGraphBuilder creates a builder that enriches an existing graph with call edges.
 func NewCallGraphBuilder(g *graph.Graph) *CallGraphBuilder {
-	funcNames := map[string]string{}
-	for _, n := range g.Nodes() {
-		if n.Kind == schema.NodeFunction {
-			// Store both short name and qualified name
-			funcNames[n.Name] = n.ID
-			// Also store just the function part (after last dot)
-			parts := strings.Split(n.Name, ".")
-			shortName := parts[len(parts)-1]
-			// Only set if not already taken (avoid collisions)
-			if _, exists := funcNames[shortName]; !exists {
-				funcNames[shortName] = n.ID
-			}
-		}
-	}
-	return &CallGraphBuilder{graph: g, funcNames: funcNames}
+	return &CallGraphBuilder{graph: g, funcNames: map[string]string{}}
 }
 
-var callPatterns = []*regexp.Regexp{
-	// Go: functionName(
-	regexp.MustCompile(`\b([A-Za-z_]\w*)\s*\(`),
-	// Go: receiver.Method(
-	regexp.MustCompile(`\.([A-Za-z_]\w*)\s*\(`),
-	// TS/JS: import { X } then X(
-	regexp.MustCompile(`\b([A-Za-z_]\w*)\s*\(`),
-}
+var callPattern = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*\(`)
 
 // ignoredCalls are common language keywords/builtins that look like function calls.
 var ignoredCalls = map[string]bool{
@@ -51,7 +31,8 @@ var ignoredCalls = map[string]bool{
 	"make": true, "new": true, "len": true, "cap": true, "append": true,
 	"copy": true, "delete": true, "close": true, "panic": true, "recover": true,
 	"print": true, "println": true, "string": true, "int": true, "int64": true,
-	"float64": true, "bool": true, "byte": true, "error": true,
+	"float64": true, "bool": true, "byte": true, "error": true, "nil": true,
+	"true": true, "false": true, "var": true, "const": true, "func": true,
 	// JS/TS
 	"require": true, "import": true, "export": true, "typeof": true,
 	"instanceof": true, "catch": true, "throw": true, "async": true,
@@ -59,16 +40,21 @@ var ignoredCalls = map[string]bool{
 	"Object": true, "String": true, "Number": true, "Boolean": true,
 	"Map": true, "Set": true, "JSON": true, "Math": true,
 	"setTimeout": true, "setInterval": true, "clearTimeout": true,
+	"Date": true, "RegExp": true, "Error": true, "undefined": true,
 	// Python
 	"def": true, "class": true, "lambda": true, "pass": true,
 	"raise": true, "yield": true, "assert": true, "with": true,
 	"type": true, "list": true, "dict": true, "set": true, "tuple": true,
-	"str": true, "super": true, "self": true,
+	"str": true, "super": true, "self": true, "None": true,
+}
+
+type funcRange struct {
+	id   string
+	line int
 }
 
 // Build scans all file contents and adds call edges to the graph.
 func (cb *CallGraphBuilder) Build(files map[string]string) {
-	// First, build a map of which functions are in which file, with line ranges
 	fileFuncs := cb.buildFileFuncMap()
 
 	for relPath, content := range files {
@@ -76,57 +62,108 @@ func (cb *CallGraphBuilder) Build(files map[string]string) {
 	}
 }
 
-type funcRange struct {
-	id      string
-	line    int
-	endLine int
-}
-
 func (cb *CallGraphBuilder) buildFileFuncMap() map[string][]funcRange {
 	result := map[string][]funcRange{}
 	for _, n := range cb.graph.Nodes() {
 		if n.Kind == schema.NodeFunction {
 			result[n.File] = append(result[n.File], funcRange{
-				id:      n.ID,
-				line:    n.Line,
-				endLine: n.EndLine,
+				id:   n.ID,
+				line: n.Line,
 			})
 		}
 	}
+	// Sort by line number (ascending) so binary search works
+	for k := range result {
+		sort.Slice(result[k], func(i, j int) bool {
+			return result[k][i].line < result[k][j].line
+		})
+	}
 	return result
+}
+
+// findContainingFunc returns the nearest preceding function for a given line.
+// Uses binary search on sorted func ranges.
+func findContainingFunc(funcs []funcRange, lineNo int) string {
+	if len(funcs) == 0 {
+		return ""
+	}
+	// Binary search: find the last func whose line <= lineNo
+	lo, hi := 0, len(funcs)-1
+	result := -1
+	for lo <= hi {
+		mid := (lo + hi) / 2
+		if funcs[mid].line <= lineNo {
+			result = mid
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	if result < 0 {
+		return ""
+	}
+	return funcs[result].id
 }
 
 func (cb *CallGraphBuilder) analyzeFileCalls(relPath, content string, fileFuncs map[string][]funcRange) {
 	lines := strings.Split(content, "\n")
 	funcs := fileFuncs[relPath]
+	if len(funcs) == 0 {
+		return
+	}
+
+	// Build file-scoped function name lookup (only match functions in THIS file)
+	localFuncs := map[string]string{}
+	for _, f := range funcs {
+		// Extract short name from ID: "func:path:Name" → "Name"
+		parts := strings.Split(f.id, ":")
+		if len(parts) >= 3 {
+			name := parts[len(parts)-1]
+			localFuncs[name] = f.id
+			// Also handle "Receiver.Method" → "Method"
+			dotParts := strings.Split(name, ".")
+			if len(dotParts) == 2 {
+				localFuncs[dotParts[1]] = f.id
+			}
+		}
+	}
+
+	// Track seen edges to deduplicate
+	seen := map[[2]string]bool{}
 
 	for lineNum, line := range lines {
 		lineNo := lineNum + 1
 
-		// Find which function this line belongs to
-		callerID := ""
-		for _, f := range funcs {
-			if lineNo >= f.line && (f.endLine == 0 || lineNo <= f.endLine) {
-				callerID = f.id
-			}
-		}
+		callerID := findContainingFunc(funcs, lineNo)
 		if callerID == "" {
 			continue
 		}
 
-		// Extract all function calls from this line
-		for _, m := range callPatterns[0].FindAllStringSubmatch(line, -1) {
+		for _, m := range callPattern.FindAllStringSubmatch(line, -1) {
 			callName := m[1]
 			if ignoredCalls[callName] {
 				continue
 			}
-			if targetID, ok := cb.funcNames[callName]; ok && targetID != callerID {
-				cb.graph.AddEdge(&schema.Edge{
-					From: callerID,
-					To:   targetID,
-					Kind: schema.EdgeCalls,
-				})
+
+			targetID, ok := localFuncs[callName]
+			if !ok {
+				continue
 			}
+			if targetID == callerID {
+				continue
+			}
+
+			key := [2]string{callerID, targetID}
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+
+			cb.graph.AddEdge(&schema.Edge{
+				From: callerID,
+				To:   targetID,
+				Kind: schema.EdgeCalls,
+			})
 		}
 	}
 }

@@ -60,21 +60,26 @@ func (p *Parser) parseGo(fileID, relPath, content string) {
 	}
 
 	// Extract imports
+	resolveGoImport := func(importPath string) {
+		if !strings.Contains(importPath, ".") {
+			return // skip stdlib
+		}
+		// If import is within our module, strip module prefix to get relative pkg: ID
+		if p.cfg.GoModule != "" && strings.HasPrefix(importPath, p.cfg.GoModule) {
+			rel := strings.TrimPrefix(importPath, p.cfg.GoModule+"/")
+			p.graph.AddEdge(&schema.Edge{From: fileID, To: "pkg:" + rel, Kind: schema.EdgeImports})
+		} else {
+			p.graph.AddEdge(&schema.Edge{From: fileID, To: "pkg:" + importPath, Kind: schema.EdgeImports})
+		}
+	}
+
 	if blk := goImportBlk.FindStringSubmatch(content); blk != nil {
 		for _, m := range goImportRe.FindAllStringSubmatch(blk[1], -1) {
-			importPath := m[1]
-			if strings.Contains(importPath, ".") { // external/internal package
-				targetFileID := "pkg:" + importPath
-				p.graph.AddEdge(&schema.Edge{From: fileID, To: targetFileID, Kind: schema.EdgeImports})
-			}
+			resolveGoImport(m[1])
 		}
 	}
 	for _, m := range goImportSgl.FindAllStringSubmatch(content, -1) {
-		importPath := m[1]
-		if strings.Contains(importPath, ".") {
-			targetFileID := "pkg:" + importPath
-			p.graph.AddEdge(&schema.Edge{From: fileID, To: targetFileID, Kind: schema.EdgeImports})
-		}
+		resolveGoImport(m[1])
 	}
 }
 

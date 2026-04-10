@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -50,6 +51,7 @@ func Watch(root string, exclude []string, debounce time.Duration, onChange func(
 	fmt.Printf("Watching %s for changes (debounce: %s)...\n", root, debounce)
 
 	var timer *time.Timer
+	var mu sync.Mutex
 
 	for {
 		select {
@@ -77,6 +79,8 @@ func Watch(root string, exclude []string, debounce time.Duration, onChange func(
 				timer.Stop()
 			}
 			timer = time.AfterFunc(debounce, func() {
+				mu.Lock()
+				defer mu.Unlock()
 				fmt.Println("Regenerating graph...")
 				start := time.Now()
 				if err := onChange(); err != nil {

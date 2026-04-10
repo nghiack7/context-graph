@@ -2,6 +2,7 @@
 package parser
 
 import (
+	"bufio"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,8 +19,7 @@ var SupportedExtensions = map[string]string{
 	".jsx": "javascript",
 	".go":  "go",
 	".py":  "python",
-	".rs":  "rust",
-	".java": "java",
+	// ".rs" and ".java" planned but not yet implemented
 }
 
 // Config controls what gets parsed.
@@ -28,6 +28,7 @@ type Config struct {
 	Exclude      []string
 	IncludeTests bool
 	MaxDepth     int
+	GoModule     string // auto-detected from go.mod
 }
 
 // Parser analyzes source files and builds a code graph.
@@ -41,6 +42,10 @@ type Parser struct {
 func New(cfg Config) *Parser {
 	if cfg.MaxDepth == 0 {
 		cfg.MaxDepth = 50
+	}
+	// Auto-detect Go module path
+	if cfg.GoModule == "" {
+		cfg.GoModule = detectGoModule(cfg.Root)
 	}
 	return &Parser{
 		cfg:      cfg,
@@ -60,6 +65,10 @@ func (p *Parser) Parse() (*graph.Graph, error) {
 
 		if d.IsDir() {
 			if p.shouldExclude(rel) {
+				return filepath.SkipDir
+			}
+			// Enforce MaxDepth
+			if rel != "." && strings.Count(rel, string(filepath.Separator))+1 > p.cfg.MaxDepth {
 				return filepath.SkipDir
 			}
 			return nil
@@ -165,4 +174,22 @@ func (p *Parser) parseFile(absPath, relPath, lang string) error {
 	}
 
 	return nil
+}
+
+// detectGoModule reads go.mod to extract the module path.
+func detectGoModule(root string) string {
+	f, err := os.Open(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if strings.HasPrefix(line, "module ") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "module"))
+		}
+	}
+	return ""
 }

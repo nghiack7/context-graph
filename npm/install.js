@@ -6,7 +6,7 @@ const path = require("path");
 const https = require("https");
 
 const VERSION = require("./package.json").version;
-const REPO = "personal/context-graph";
+const REPO = "nghiack7/context-graph";
 
 const PLATFORM_MAP = {
   darwin: "darwin",
@@ -51,12 +51,15 @@ function downloadOrBuild() {
     try {
       execSync("go version", { stdio: "pipe" });
       execSync(
-        `go build -o "${binPath}" github.com/${REPO}/cmd/context-graph`,
-        {
-          stdio: "inherit",
-          cwd: path.join(__dirname, ".."),
-        }
+        `go install github.com/${REPO}/cmd/context-graph@v${VERSION}`,
+        { stdio: "inherit" }
       );
+      const gopath = execSync("go env GOPATH", { encoding: "utf-8" }).trim();
+      const goBin = path.join(gopath, "bin", `context-graph${ext}`);
+      if (fs.existsSync(goBin)) {
+        fs.copyFileSync(goBin, binPath);
+        fs.chmodSync(binPath, 0o755);
+      }
       console.log("Built context-graph from source.");
     } catch {
       console.error(
