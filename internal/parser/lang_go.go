@@ -13,7 +13,6 @@ var (
 	goImportRe  = regexp.MustCompile(`(?m)^\s*"([^"]+)"`)
 	goImportBlk = regexp.MustCompile(`(?ms)^import\s*\((.*?)\)`)
 	goImportSgl = regexp.MustCompile(`(?m)^import\s+"([^"]+)"`)
-	goCallRe    = regexp.MustCompile(`\b(\w+)\s*\(`)
 )
 
 func (p *Parser) parseGo(fileID, relPath, content string) {

@@ -2,13 +2,23 @@
 package graph
 
 import (
+	"sort"
+
 	"github.com/personal/context-graph/pkg/schema"
 )
+
+// edgeKey deduplicates parallel edges of the same kind between two nodes.
+type edgeKey struct {
+	from string
+	to   string
+	kind schema.EdgeKind
+}
 
 // Graph is the in-memory representation of the code knowledge graph.
 type Graph struct {
 	nodes    map[string]*schema.Node
 	edges    []*schema.Edge
+	edgeSet  map[edgeKey]struct{}
 	inbound  map[string][]*schema.Edge // nodeID → edges pointing to it
 	outbound map[string][]*schema.Edge // nodeID → edges going out from it
 }
@@ -17,6 +27,7 @@ type Graph struct {
 func New() *Graph {
 	return &Graph{
 		nodes:    make(map[string]*schema.Node),
+		edgeSet:  make(map[edgeKey]struct{}),
 		inbound:  make(map[string][]*schema.Edge),
 		outbound: make(map[string][]*schema.Edge),
 	}
@@ -27,8 +38,14 @@ func (g *Graph) AddNode(n *schema.Node) {
 	g.nodes[n.ID] = n
 }
 
-// AddEdge adds a directed edge. Does not check for duplicates.
+// AddEdge adds a directed edge. Duplicate (from, to, kind) triples are dropped
+// silently, so callers can re-add edges idempotently when scanning files.
 func (g *Graph) AddEdge(e *schema.Edge) {
+	k := edgeKey{from: e.From, to: e.To, kind: e.Kind}
+	if _, exists := g.edgeSet[k]; exists {
+		return
+	}
+	g.edgeSet[k] = struct{}{}
 	g.edges = append(g.edges, e)
 	g.outbound[e.From] = append(g.outbound[e.From], e)
 	g.inbound[e.To] = append(g.inbound[e.To], e)
@@ -39,12 +56,13 @@ func (g *Graph) Node(id string) *schema.Node {
 	return g.nodes[id]
 }
 
-// Nodes returns all nodes.
+// Nodes returns all nodes, sorted by ID for stable iteration order.
 func (g *Graph) Nodes() []*schema.Node {
 	out := make([]*schema.Node, 0, len(g.nodes))
 	for _, n := range g.nodes {
 		out = append(out, n)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
 
@@ -153,10 +171,11 @@ func (g *Graph) ToSchema(root string) *schema.Graph {
 		edgeKindCount[string(e.Kind)]++
 	}
 
-	var langs []string
+	langs := make([]string, 0, len(langSet))
 	for l := range langSet {
 		langs = append(langs, l)
 	}
+	sort.Strings(langs)
 
 	dead := g.DeadNodes()
 

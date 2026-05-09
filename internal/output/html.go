@@ -1,6 +1,7 @@
 package output
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,7 +16,12 @@ func WriteHTML(w io.Writer, g *schema.Graph) error {
 		return err
 	}
 
-	fmt.Fprintf(w, htmlTemplate, string(graphJSON))
+	// Escape sequences that would otherwise terminate the inline <script> block
+	// (or be interpreted as a comment) if a node name happens to contain them.
+	escaped := bytes.ReplaceAll(graphJSON, []byte("</"), []byte(`<\/`))
+	escaped = bytes.ReplaceAll(escaped, []byte("<!--"), []byte(`<\!--`))
+
+	fmt.Fprintf(w, htmlTemplate, string(escaped))
 	return nil
 }
 
