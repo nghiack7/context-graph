@@ -54,11 +54,21 @@ type funcRange struct {
 }
 
 // Build scans all file contents and adds call edges to the graph.
+//
+// Files are processed in lexicographic order so the resulting edge slice is
+// deterministic across runs (important for diffable JSON output and for
+// reproducible test fixtures).
 func (cb *CallGraphBuilder) Build(files map[string]string) {
 	fileFuncs := cb.buildFileFuncMap()
 
-	for relPath, content := range files {
-		cb.analyzeFileCalls(relPath, content, fileFuncs)
+	paths := make([]string, 0, len(files))
+	for p := range files {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+
+	for _, relPath := range paths {
+		cb.analyzeFileCalls(relPath, files[relPath], fileFuncs)
 	}
 }
 
