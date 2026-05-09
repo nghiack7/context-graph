@@ -19,7 +19,8 @@ var SupportedExtensions = map[string]string{
 	".jsx": "javascript",
 	".go":  "go",
 	".py":  "python",
-	// ".rs" and ".java" planned but not yet implemented
+	".rs":  "rust",
+	// ".java" planned but not yet implemented
 }
 
 // Config controls what gets parsed.
@@ -171,6 +172,8 @@ func (p *Parser) parseFile(absPath, relPath, lang string) error {
 		p.parseTypeScript(fileID, relPath, string(content))
 	case "python":
 		p.parsePython(fileID, relPath, string(content))
+	case "rust":
+		p.parseRust(fileID, relPath, string(content))
 	}
 
 	return nil

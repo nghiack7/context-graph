@@ -48,7 +48,7 @@ func analyzeCmd() *cli.Command {
 		ArgsUsage: "[directory]",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "output", Aliases: []string{"o"}, Value: ".context-graph", Usage: "Output directory"},
-			&cli.StringFlag{Name: "format", Aliases: []string{"f"}, Value: "json", Usage: "Output format: json, claude-md, html"},
+			&cli.StringFlag{Name: "format", Aliases: []string{"f"}, Value: "json", Usage: "Output format: json, claude-md, html, dot"},
 			&cli.BoolFlag{Name: "include-tests", Usage: "Include test files"},
 		},
 		Action: func(c *cli.Context) error {
@@ -89,6 +89,8 @@ func indexCmd() *cli.Command {
 				return output.WriteClaudeMD(os.Stdout, &sg)
 			case "json":
 				return output.WriteJSON(os.Stdout, &sg)
+			case "dot":
+				return output.WriteDOT(os.Stdout, &sg)
 			default:
 				return fmt.Errorf("unknown format: %s", c.String("format"))
 			}
@@ -331,6 +333,18 @@ func writeOutput(sg *schema.Graph, outDir, format string) error {
 		defer hf.Close()
 		output.WriteHTML(hf, sg)
 		fmt.Fprintf(os.Stderr, "Wrote %s\n", htmlPath)
+
+	case "dot":
+		dotPath := filepath.Join(outDir, "graph.dot")
+		df, err := os.Create(dotPath)
+		if err != nil {
+			return err
+		}
+		defer df.Close()
+		if err := output.WriteDOT(df, sg); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "Wrote %s\n", dotPath)
 	}
 
 	return nil

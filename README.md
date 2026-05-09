@@ -42,14 +42,18 @@ make build
 
 ## Supported Languages
 
-| Language   | Parser      | Status |
-|------------|-------------|--------|
-| TypeScript | tree-sitter | MVP    |
-| JavaScript | tree-sitter | MVP    |
-| Go         | tree-sitter | MVP    |
-| Python     | tree-sitter | MVP    |
-| Rust       | tree-sitter | Planned |
-| Java       | tree-sitter | Planned |
+| Language   | Parser | Status  |
+|------------|--------|---------|
+| TypeScript | regex  | MVP     |
+| JavaScript | regex  | MVP     |
+| Go         | regex  | MVP     |
+| Python     | regex  | MVP     |
+| Rust       | regex  | MVP     |
+| Java       | regex  | Planned |
+
+> The MVP parsers are intentionally regex-based. They cover ~80% of common
+> declarations with zero CGO dependency. A tree-sitter backend is planned for
+> Phase 3.
 
 ## How It Works
 
@@ -125,12 +129,21 @@ context-graph serve --port 3333
 
 ## Output Formats
 
-| Format | Flag | Use case |
-|--------|------|----------|
-| JSON | `--format json` | Machine consumption, custom tooling |
-| Markdown | `--format claude-md` | CLAUDE.md navigation index |
-| DOT | `--format dot` | Graphviz rendering |
-| HTML | `context-graph serve` | Interactive browser visualization |
+| Format   | Flag                  | Use case                            |
+|----------|-----------------------|-------------------------------------|
+| JSON     | `--format json`       | Machine consumption, custom tooling |
+| Markdown | `--format claude-md`  | CLAUDE.md navigation index          |
+| DOT      | `--format dot`        | Graphviz rendering                  |
+| HTML     | `context-graph serve` | Interactive browser visualization   |
+
+### Rendering DOT to SVG
+
+```bash
+context-graph analyze --format dot .
+dot -Tsvg .context-graph/graph.dot -o graph.svg
+# or for a tighter layout on large graphs:
+sfdp -Tsvg -Goverlap=prism .context-graph/graph.dot -o graph.svg
+```
 
 ## Configuration
 
